@@ -436,6 +436,10 @@ def unpack_lp_image(
     return dpg
 
 
+def keep_fs_file(name: str) -> bool:
+    return name.endswith(('.apex', 'capex', '.prop'))
+
+
 def unpack_fs_image(path: pathlib.Path, output_dir: pathlib.Path):
     marker_file = output_dir / 'done'
     if marker_file.exists():
@@ -449,7 +453,7 @@ def unpack_fs_image(path: pathlib.Path, output_dir: pathlib.Path):
         root = pathlib.Path(root)
 
         for file in files:
-            if not file.endswith('.prop'):
+            if not keep_fs_file(file):
                 (root / file).unlink()
 
         for dir in dirs:
