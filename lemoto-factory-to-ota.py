@@ -33,6 +33,7 @@ from lib.models import (
     PayloadInfo,
     PayloadManifest,
     PayloadPartition,
+    PayloadSuperBlockDevice,
 )
 from lib.ota_metadata_pb2 import ApexInfo, ApexMetadata
 
@@ -397,7 +398,7 @@ def parse_dynamic_partitions(super_info: LpMetadata) -> PayloadDynamicPartitionG
 def unpack_lp_image(
     super_dir: pathlib.Path,
     images_dir: pathlib.Path,
-) -> PayloadDynamicPartitionGroup:
+) -> tuple[PayloadDynamicPartitionGroup, list[PayloadSuperBlockDevice]]:
     marker_file = super_dir / 'super.done'
     super_img = super_dir / 'super.img'
     super_toml = super_dir / 'lp.toml'
@@ -416,6 +417,11 @@ def unpack_lp_image(
     super_info = LpMetadata.model_validate(load_toml(super_toml))
     dpg = parse_dynamic_partitions(super_info)
 
+    block_devices = [
+        PayloadSuperBlockDevice(name=d.partition_name, size=d.size)
+        for d in super_info.slots[0].block_devices
+    ]
+
     if not done:
         lp_images_dir = super_dir / 'lp_images'
 
@@ -432,7 +438,7 @@ def unpack_lp_image(
 
         marker_file.write_bytes(b'')
 
-    return dpg
+    return dpg, block_devices
 
 
 def keep_fs_file(name: str) -> bool:
@@ -553,6 +559,7 @@ def parse_apex_infos(
 def create_payload_toml(
     payload_images: pathlib.Path,
     dpg: PayloadDynamicPartitionGroup,
+    super_devices: list[PayloadSuperBlockDevice],
     build_props: dict[str, dict[str, str]],
     apex_infos: list[PayloadApexInfo],
     payload_toml: pathlib.Path,
@@ -596,6 +603,7 @@ def create_payload_toml(
         cow_version=3,
         compression_factor=65536,
         groups=[dpg],
+        block_devices=super_devices,
     )
 
     info.manifest.apex_info = apex_infos
@@ -710,7 +718,7 @@ def generate_ota(
 
     extract_factory_image(input_factory, payload_images, super_dir, packs_dir)
 
-    dpg = unpack_lp_image(super_dir, payload_images)
+    dpg, super_devices = unpack_lp_image(super_dir, payload_images)
 
     for name in dpg.partition_names:
         extracted = filesystems / name
@@ -725,6 +733,7 @@ def generate_ota(
     create_payload_toml(
         payload_images,
         dpg,
+        super_devices,
         build_props,
         apex_infos,
         payload_toml,

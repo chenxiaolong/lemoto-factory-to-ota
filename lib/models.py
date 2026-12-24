@@ -67,6 +67,13 @@ class PayloadDynamicPartitionGroup(BaseModel):
     partition_names: list[str] = []
 
 
+class PayloadSuperBlockDevice(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra='forbid')
+
+    name: str | None = None
+    size: int | None = None
+
+
 class PayloadVABCFeatureSet(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra='forbid')
 
@@ -85,6 +92,7 @@ class PayloadDynamicPartitionMetadata(BaseModel):
     vabc_feature_set: PayloadVABCFeatureSet | None = None
     compression_factor: int | None = None
     disable_ublk: bool | None = None
+    block_devices: list[PayloadSuperBlockDevice] = []
 
 
 class PayloadApexInfo(BaseModel):
