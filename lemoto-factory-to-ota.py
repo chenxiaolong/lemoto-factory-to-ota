@@ -445,30 +445,39 @@ def keep_fs_file(name: str) -> bool:
     return name.endswith(('.apex', 'capex', '.prop'))
 
 
-def unpack_fs_image(path: pathlib.Path, output_dir: pathlib.Path):
+def unpack_fs_image(path: pathlib.Path, output_dir: pathlib.Path) -> str:
     marker_file = output_dir / 'done'
-    if marker_file.exists():
-        return
 
-    cmd('afsr', 'unpack', '-i', path, cwd=output_dir)
+    if not marker_file.exists():
+        cmd('afsr', 'unpack', '-i', path, cwd=output_dir)
 
-    fs_tree_dir = output_dir / 'fs_tree'
+        fs_tree_dir = output_dir / 'fs_tree'
 
-    for root, dirs, files in os.walk(fs_tree_dir, topdown=False):
-        root = pathlib.Path(root)
+        for root, dirs, files in os.walk(fs_tree_dir, topdown=False):
+            root = pathlib.Path(root)
 
-        for file in files:
-            if not keep_fs_file(file):
-                (root / file).unlink()
+            for file in files:
+                if not keep_fs_file(file):
+                    (root / file).unlink()
 
-        for dir in dirs:
-            try:
-                (root / dir).rmdir()
-            except OSError as e:
-                if e.errno != errno.ENOTEMPTY:
-                    raise
+            for dir in dirs:
+                try:
+                    (root / dir).rmdir()
+                except OSError as e:
+                    if e.errno != errno.ENOTEMPTY:
+                        raise
 
-    marker_file.write_bytes(b'')
+        marker_file.write_bytes(b'')
+
+    info = load_toml(output_dir / 'fs_metadata.toml')
+
+    match info['metadata']['type']:
+        case 'ext':
+            return 'ext4'
+        case 'erofs':
+            return 'erofs'
+        case fs_type:
+            raise ValueError(f'Unsupported afsr filesystem type: {fs_type}')
 
 
 def parse_build_prop(path: pathlib.Path) -> dict[str, str]:
@@ -560,6 +569,7 @@ def create_payload_toml(
     payload_images: pathlib.Path,
     dpg: PayloadDynamicPartitionGroup,
     super_devices: list[PayloadSuperBlockDevice],
+    fs_types: dict[str, str],
     build_props: dict[str, dict[str, str]],
     apex_infos: list[PayloadApexInfo],
     payload_toml: pathlib.Path,
@@ -583,12 +593,12 @@ def create_payload_toml(
         if name == 'system':
             partition.run_postinstall = True
             partition.postinstall_path = 'system/bin/otapreopt_script'
-            partition.filesystem_type = 'ext4'
+            partition.filesystem_type = fs_types[name]
             partition.postinstall_optional = True
         elif name == 'vendor':
             partition.run_postinstall = True
             partition.postinstall_path = 'bin/checkpoint_gc'
-            partition.filesystem_type = 'ext4'
+            partition.filesystem_type = fs_types[name]
             partition.postinstall_optional = True
 
         info.manifest.partitions.append(partition)
@@ -720,11 +730,12 @@ def generate_ota(
 
     dpg, super_devices = unpack_lp_image(super_dir, payload_images)
 
+    fs_types = {}
     for name in dpg.partition_names:
         extracted = filesystems / name
         extracted.mkdir(exist_ok=True)
 
-        unpack_fs_image(payload_images / f'{name}.img', extracted)
+        fs_types[name] = unpack_fs_image(payload_images / f'{name}.img', extracted)
 
     build_props = parse_build_props(filesystems, dpg)
     apex_infos = parse_apex_infos(filesystems, dpg)
@@ -734,6 +745,7 @@ def generate_ota(
         payload_images,
         dpg,
         super_devices,
+        fs_types,
         build_props,
         apex_infos,
         payload_toml,
