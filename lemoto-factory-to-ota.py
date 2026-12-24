@@ -10,7 +10,6 @@ import hashlib
 import os
 import pathlib
 import shlex
-import shutil
 import struct
 import subprocess
 import sys
